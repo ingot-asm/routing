@@ -2,7 +2,7 @@
 //  Illuminate\Routing\Router — matches "/posts/{slug}" style URIs
 //  The routes are the `routes` registry: the app's Route_get / Route_post …
 //  (ingot.inc) in routes/web.s; records RT_* (ROUTE_SIZE, registry.inc),
-//  sorted by order once at boot (_routes_boot), so declaration order holds.
+//  sorted by order once at boot (_routing_routes_boot), so declaration order holds.
 //  No routes registered: nothing matches (every request 404s).
 // ============================================================================
 .include "ingot.inc"
@@ -13,8 +13,8 @@ SECTION_DATA
 .p2align 3
 // each param: name ptr, name len, value ptr, value len
 
-// bool _route_match_uri(pattern_cstr, path, len) — fills _route_params
-FN _route_match_uri
+// bool _routing_route_match_uri(pattern_cstr, path, len) — fills _route_params
+FN _routing_route_match_uri
     TLA x9, T_route_params
     mov x10, #0                     // param count
     mov x3, x0                      // pattern cursor
@@ -69,11 +69,11 @@ FN _route_match_uri
 9:  mov x0, #0
     ret
 
-// (entry, method_mismatch) _router_match() — after method spoofing: a POST
+// (entry, method_mismatch) _routing_router_match() — after method spoofing: a POST
 // form's _method field (PUT, PATCH, DELETE) becomes the request method
-FN _router_match
+FN _routing_router_match
     ENTER
-    bl _request_spoof_method
+    bl _http_request_spoof_method
     REG_BOUNDS x19, x23, routes
     mov x20, #0                     // saw a URI match with another method
 1:  cmp x19, x23
@@ -81,17 +81,17 @@ FN _router_match
     ldr x0, [x19, #8]
     TLDG x1, T_req_path
     TLDG x2, T_req_path_len
-    bl _route_match_uri
+    bl _routing_route_match_uri
     cbz x0, 5f
     ldr x0, [x19]
-    bl _request_method_is
+    bl _http_request_method_is
     cbnz x0, 7f
     // GET routes also answer HEAD
     TLDG x9, T_req_is_head
     cbz x9, 4f
     ldr x0, [x19]
     LSTR x1, "GET"
-    bl _str_cmp_eq
+    bl _core_str_cmp_eq
     cbnz x0, 7f
 4:  mov x20, #1
 5:  add x19, x19, #ROUTE_SIZE
@@ -101,7 +101,7 @@ FN _router_match
     TLDG x22, T_route_param_count
 71: cbz x22, 72f
     ldp x0, x1, [x21, #16]
-    bl _url_decode_path
+    bl _core_url_decode_path
     stp x0, x1, [x21, #16]
     add x21, x21, #32
     sub x22, x22, #1
@@ -113,8 +113,8 @@ FN _router_match
     mov x1, x20
     LEAVE
 
-// (ptr, len) _route_param(name_cstr) — $request->route('slug')
-FN _route_param
+// (ptr, len) _routing_route_param(name_cstr) — $request->route('slug')
+FN _routing_route_param
     ENTER
     mov x19, x0
     TLA x20, T_route_params
@@ -122,7 +122,7 @@ FN _route_param
 1:  cbz x21, 8f
     ldp x0, x1, [x20]
     mov x2, x19
-    bl _slice_eq_cstr
+    bl _core_slice_eq_cstr
     cbnz x0, 2f
     add x20, x20, #32
     sub x21, x21, #1
@@ -133,9 +133,9 @@ FN _route_param
     mov x1, #0
     LEAVE
 
-// void _router_dispatch(entry) — calls the controller action with route
+// void _routing_router_dispatch(entry) — calls the controller action with route
 // parameters as (ptr,len) argument pairs: show($slug) => x0=ptr, x1=len
-FN _router_dispatch
+FN _routing_router_dispatch
     ENTER
     ldr x19, [x0, #16]
     TLA x9, T_route_params
@@ -146,11 +146,11 @@ FN _router_dispatch
     blr x19
     LEAVE
 
-// void _routes_print() — `ingot route:list`
-FN _routes_print
+// void _routing_routes_print() — `anvil route:list`
+FN _routing_routes_print
     ENTER
     LSTR x0, "\n"
-    bl _print_cstr
+    bl _core_print_cstr
     REG_BOUNDS x19, x25, routes
     mov x20, #0
 1:  cmp x19, x25
@@ -158,106 +158,106 @@ FN _routes_print
     ldr x21, [x19]
     add x20, x20, #1
     LSTR x0, "  \033[33m"
-    bl _print_cstr
+    bl _core_print_cstr
     mov x0, x21
     LSTR x1, "GET"
-    bl _str_cmp_eq
+    bl _core_str_cmp_eq
     cbz x0, 2f
     LSTR x0, "GET|HEAD  "
-    bl _print_cstr
+    bl _core_print_cstr
     b 3f
 2:  mov x0, x21
-    bl _print_cstr
+    bl _core_print_cstr
     mov x0, x21
-    bl _str_len
+    bl _core_str_len
     mov x22, #10
     sub x22, x22, x0
     bl 50f
 3:  LSTR x0, "\033[0m"
-    bl _print_cstr
+    bl _core_print_cstr
     ldr x0, [x19, #8]
-    bl _print_cstr
+    bl _core_print_cstr
     ldr x0, [x19, #8]
-    bl _str_len
+    bl _core_str_len
     mov x23, x0
     // dots
     ldr x0, [x19, #32]
-    bl _str_len
+    bl _core_str_len
     mov x24, x0
     ldr x0, [x19, #24]
-    bl _str_len
+    bl _core_str_len
     add x24, x24, x0
     mov x22, #64
     sub x22, x22, x23
     sub x22, x22, x24
     LSTR x0, " \033[90m"
-    bl _print_cstr
+    bl _core_print_cstr
 4:  cmp x22, #1
     b.lt 5f
     LSTR x0, "."
-    bl _print_cstr
+    bl _core_print_cstr
     sub x22, x22, #1
     b 4b
 5:  LSTR x0, "\033[0m "
-    bl _print_cstr
+    bl _core_print_cstr
     ldr x0, [x19, #32]
     ldrb w9, [x0]
     cbz w9, 6f
-    bl _print_cstr
+    bl _core_print_cstr
     LSTR x0, " \033[90m›\033[0m "
-    bl _print_cstr
+    bl _core_print_cstr
 6:  ldr x0, [x19, #24]
-    bl _print_cstr
+    bl _core_print_cstr
     LSTR x0, "\n"
-    bl _print_cstr
+    bl _core_print_cstr
     add x19, x19, #ROUTE_SIZE
     b 1b
 8:  LSTR x0, "\n                                                        \033[34mShowing ["
-    bl _print_cstr
+    bl _core_print_cstr
     mov x0, x20
-    bl _print_uint
+    bl _core_print_uint
     LSTR x0, "] routes\033[0m\n\n"
-    bl _print_cstr
+    bl _core_print_cstr
     LEAVE
     // pad helper: prints x22 spaces (clobbers x22, x0)
 50: stp x29, x30, [sp, #-16]!
 51: cmp x22, #1
     b.lt 52f
     LSTR x0, " "
-    bl _print_cstr
+    bl _core_print_cstr
     sub x22, x22, #1
     b 51b
 52: ldp x29, x30, [sp], #16
     ret
 
-// int _cmd_route_list(argc, argv) — `ingot route:list` (Routing/registry.s)
-FN _cmd_route_list
+// int _routing_cmd_route_list(argc, argv) — `anvil route:list` (Routing/registry.s)
+FN _routing_cmd_route_list
     stp x29, x30, [sp, #-16]!
     mov x29, sp
-    bl _routes_print
+    bl _routing_routes_print
     mov x0, #0
     ldp x29, x30, [sp], #16
     ret
 
-// (handled, method_mismatch) _router_handle() — the HOOK_DISPATCH slot: match
+// (handled, method_mismatch) _routing_router_handle() — the HOOK_DISPATCH slot: match
 // the request, run the route's middleware (MW_WEB: the session, CSRF), call
 // the controller. Unmatched: 0, and whether the URI matched another method.
-FN _router_handle
+FN _routing_router_handle
     ENTER
-    bl _router_match
+    bl _routing_router_match
     cbz x0, 9f                      // x1: method mismatch
     mov x19, x0
     mov x0, #MW_WEB
-    bl _middleware_run              // Http/Middleware
+    bl _http_middleware_run              // Http/Middleware
     cbnz x0, 8f                     // the middleware answered
     mov x0, x19
-    bl _router_dispatch
+    bl _routing_router_dispatch
 8:  mov x0, #1
     mov x1, #0
 9:  LEAVE
 
-// void _router_reset(mode) — HOOK_REQUEST_START: no route matched yet
-FN _router_reset
+// void _routing_router_reset(mode) — HOOK_REQUEST_START: no route matched yet
+FN _routing_router_reset
     cmp x0, #REQ_RECOVER
     b.eq 9f
     TSTG xzr, T_route_param_count, x9
@@ -265,14 +265,14 @@ FN _router_reset
 9:  ret
 
 // HOOK_BOOT: the routes registry by order, then declaration order (stable)
-FN _routes_boot
+FN _routing_routes_boot
     REG_BOUNDS x0, x1, routes
     mov x2, #ROUTE_SIZE
     mov x3, #RT_ORDER
-    b _reg_sort
+    b _core_reg_sort
 
-// int _route_count() — how many routes the app registered
-FN _route_count
+// int _routing_route_count() — how many routes the app registered
+FN _routing_route_count
     REG_BOUNDS x9, x10, routes
     sub x10, x10, x9
     mov x11, #ROUTE_SIZE
