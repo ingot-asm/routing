@@ -1,7 +1,9 @@
 // ============================================================================
 //  Illuminate\Routing\Router — matches "/posts/{slug}" style URIs
-//  Route table is built by the Route_get / Route_post macros in routes/web.s
-//  Entry layout (40 bytes): method, uri, handler, action, name
+//  The routes are the `routes` registry: the app's Route_get / Route_post …
+//  (ingot.inc) in routes/web.s; records RT_* (ROUTE_SIZE, registry.inc),
+//  sorted by order once at boot (_routes_boot), so declaration order holds.
+//  No routes registered: nothing matches (every request 404s).
 // ============================================================================
 .include "ingot.inc"
 
@@ -72,10 +74,10 @@ FN _route_match_uri
 FN _router_match
     ENTER
     bl _request_spoof_method
-    LA x19, _routes
+    REG_BOUNDS x19, x23, routes
     mov x20, #0                     // saw a URI match with another method
-1:  ldr x0, [x19]
-    cbz x0, 8f
+1:  cmp x19, x23
+    b.hs 8f
     ldr x0, [x19, #8]
     TLDG x1, T_req_path
     TLDG x2, T_req_path_len
@@ -110,18 +112,6 @@ FN _router_match
 8:  mov x0, #0
     mov x1, x20
     LEAVE
-
-// bool _str_cmp_eq(cstr a, cstr b)
-FN _str_cmp_eq
-1:  ldrb w2, [x0], #1
-    ldrb w3, [x1], #1
-    cmp w2, w3
-    b.ne 2f
-    cbnz w2, 1b
-    mov x0, #1
-    ret
-2:  mov x0, #0
-    ret
 
 // (ptr, len) _route_param(name_cstr) — $request->route('slug')
 FN _route_param
@@ -161,10 +151,11 @@ FN _routes_print
     ENTER
     LSTR x0, "\n"
     bl _print_cstr
-    LA x19, _routes
+    REG_BOUNDS x19, x25, routes
     mov x20, #0
-1:  ldr x21, [x19]
-    cbz x21, 8f
+1:  cmp x19, x25
+    b.hs 8f
+    ldr x21, [x19]
     add x20, x20, #1
     LSTR x0, "  \033[33m"
     bl _print_cstr
@@ -237,4 +228,53 @@ FN _routes_print
     sub x22, x22, #1
     b 51b
 52: ldp x29, x30, [sp], #16
+    ret
+
+// int _cmd_route_list(argc, argv) — `ingot route:list` (Routing/registry.s)
+FN _cmd_route_list
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    bl _routes_print
+    mov x0, #0
+    ldp x29, x30, [sp], #16
+    ret
+
+// (handled, method_mismatch) _router_handle() — the HOOK_DISPATCH slot: match
+// the request, run the route's middleware (MW_WEB: the session, CSRF), call
+// the controller. Unmatched: 0, and whether the URI matched another method.
+FN _router_handle
+    ENTER
+    bl _router_match
+    cbz x0, 9f                      // x1: method mismatch
+    mov x19, x0
+    mov x0, #MW_WEB
+    bl _middleware_run              // Http/Middleware
+    cbnz x0, 8f                     // the middleware answered
+    mov x0, x19
+    bl _router_dispatch
+8:  mov x0, #1
+    mov x1, #0
+9:  LEAVE
+
+// void _router_reset(mode) — HOOK_REQUEST_START: no route matched yet
+FN _router_reset
+    cmp x0, #REQ_RECOVER
+    b.eq 9f
+    TSTG xzr, T_route_param_count, x9
+    TSTG xzr, T_current_route, x9
+9:  ret
+
+// HOOK_BOOT: the routes registry by order, then declaration order (stable)
+FN _routes_boot
+    REG_BOUNDS x0, x1, routes
+    mov x2, #ROUTE_SIZE
+    mov x3, #RT_ORDER
+    b _reg_sort
+
+// int _route_count() — how many routes the app registered
+FN _route_count
+    REG_BOUNDS x9, x10, routes
+    sub x10, x10, x9
+    mov x11, #ROUTE_SIZE
+    udiv x0, x10, x11
     ret
